@@ -1,0 +1,184 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────── Enums ─────────────
+
+enum PropertyType {
+  CITY_RESIDENCE
+  FARMHOUSE
+  APARTMENT
+  OFFICE
+  OTHER
+}
+
+enum StaffRole {
+  DRIVER
+  COOK
+  CARETAKER
+  HOUSEKEEPER
+  GARDENER
+  SECURITY
+  OTHER
+}
+
+enum TaskCategory {
+  HOUSEHOLD
+  VEHICLE
+  KITCHEN
+  MAINTENANCE
+  GARDEN
+  SECURITY
+  FAMILY
+  GIFTING
+  OTHER
+}
+
+enum Recurrence {
+  NONE
+  DAILY
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+enum TaskStatus {
+  PENDING
+  DONE
+}
+
+enum AssetCategory {
+  APPLIANCE
+  PROPERTY_SYSTEM
+  VEHICLE
+  OTHER
+}
+
+enum EventType {
+  BIRTHDAY
+  ANNIVERSARY
+  OTHER
+}
+
+// ───────────── Models ─────────────
+// Multi-tenancy: every child table carries householdId and every query MUST filter on it.
+
+model Household {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  properties Property[]
+  staff      StaffMember[]
+  tasks      Task[]
+  assets     Asset[]
+  people     PersonNote[]
+}
+
+model Property {
+  id          String       @id @default(cuid())
+  householdId String
+  name        String
+  type        PropertyType @default(OTHER)
+  address     String?
+  city        String?
+  createdAt   DateTime     @default(now())
+
+  household Household     @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  staff     StaffMember[]
+  tasks     Task[]
+  assets    Asset[]
+
+  @@unique([householdId, name])
+  @@index([householdId])
+}
+
+model StaffMember {
+  id          String    @id @default(cuid())
+  householdId String
+  propertyId  String?
+  name        String
+  role        StaffRole @default(OTHER)
+  phone       String?
+  offDay      String? // e.g. "Sunday"
+  /// PRIVATE: owner-only. Must never be selected in staff-facing queries.
+  salaryNote  String?
+  /// Unguessable token used in the passwordless magic link /s/[token]
+  accessToken String    @unique
+  /// One-click access revocation switch
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+
+  household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  property  Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  tasks     Task[]
+
+  @@unique([householdId, name])
+  @@index([householdId])
+}
+
+model Task {
+  id          String       @id @default(cuid())
+  householdId String
+  propertyId  String?
+  staffId     String?
+  title       String
+  notes       String?
+  category    TaskCategory @default(OTHER)
+  dueDate     DateTime?
+  recurrence  Recurrence   @default(NONE)
+  status      TaskStatus   @default(PENDING)
+  completedAt DateTime?
+  createdAt   DateTime     @default(now())
+
+  household Household    @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  property  Property?    @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  staff     StaffMember? @relation(fields: [staffId], references: [id], onDelete: SetNull)
+
+  @@index([householdId, status, dueDate])
+  @@index([staffId, status])
+}
+
+model Asset {
+  id              String        @id @default(cuid())
+  householdId     String
+  propertyId      String?
+  name            String
+  category        AssetCategory @default(APPLIANCE)
+  brand           String?
+  vendorName      String?
+  vendorPhone     String?
+  lastServiceDate DateTime?
+  nextServiceDate DateTime?
+  notes           String?
+  createdAt       DateTime      @default(now())
+
+  household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  property  Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+
+  @@index([householdId, nextServiceDate])
+}
+
+model PersonNote {
+  id                 String    @id @default(cuid())
+  householdId        String
+  name               String
+  relation           String? // "Daughter", "Business partner", ...
+  eventType          EventType @default(BIRTHDAY)
+  /// Only month/day matter for recurring events; year is stored when known.
+  eventDate          DateTime?
+  allergies          String?
+  giftingPreferences String?
+  notes              String?
+  createdAt          DateTime  @default(now())
+
+  household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@index([householdId])
+}
